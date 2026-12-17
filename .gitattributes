@@ -1,0 +1,3 @@
+# Keep line endings stable so checksums and signatures are reproducible
+* text=auto eol=lf
+*.asc text eol=lf

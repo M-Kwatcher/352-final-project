@@ -1,0 +1,12 @@
+# Build outputs
+hello
+hello.exe
+*.o
+*.obj
+dist/
+
+# Never commit private key material
+*.key
+*secret*.asc
+*private*.asc
+*.gpg
