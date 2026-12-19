@@ -253,6 +253,19 @@ powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1
 powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1 -Tag v1.0.1
 ```
 
+### Checksum check (with optional modification)
+
+`tests/checksum-check.sh` downloads a release's `hello.exe` and `SHA256SUMS`,
+computes the SHA-256 of `hello.exe`, and shows whether it matches. No private
+key is needed. `--modify` appends text to a copy of `hello.exe` first.
+
+```sh
+bash tests/checksum-check.sh                     # latest release: MATCH
+bash tests/checksum-check.sh -t v1.0.2           # a specific release
+bash tests/checksum-check.sh --modify "any text" # MISMATCH
+bash tests/checksum-check.sh -d ./download       # files already downloaded
+```
+
 ### Presentation walkthrough
 
 `tests/presentation-demo.sh` goes through the project checklist in order,
