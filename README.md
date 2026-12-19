@@ -253,6 +253,17 @@ powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1
 powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1 -Tag v1.0.1
 ```
 
+### Presentation walkthrough
+
+`tests/presentation-demo.sh` goes through the project checklist in order,
+pausing between steps and printing which GitHub page to open for the parts
+that happen in the browser (Actions log, Secrets page, Releases page):
+
+```sh
+bash tests/presentation-demo.sh v1.0.2             # creates, pushes and demos a new tag
+bash tests/presentation-demo.sh v1.0.1 --existing  # replays an existing release
+```
+
 ### End-to-end checks in CI
 
 - The release workflow's last step downloads the release it just published

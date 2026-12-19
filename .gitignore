@@ -10,3 +10,7 @@ dist/
 *secret*.asc
 *private*.asc
 *.gpg
+*.docx
+
+# Downloads made by tests/presentation-demo.sh
+demo-download/
