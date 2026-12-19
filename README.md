@@ -25,7 +25,8 @@ When a tag such as `v1.0.0` is pushed, `release.yml`:
 
 1. **Verifies the tag signature.** It imports the trusted tag-signer public
    key from the repository variable `TRUSTED_TAG_SIGNER_KEY` into an empty,
-   throwaway keyring and runs `git verify-tag`. It also checks that the
+   throwaway keyring and checks the tag's signature with gpg (the same check
+   `git verify-tag` does). It also checks that the
    signature came from exactly that key's fingerprint and that the checked-out
    commit is the one the tag points to. Unsigned, lightweight, or wrongly
    signed tags stop the workflow, so nothing is published.

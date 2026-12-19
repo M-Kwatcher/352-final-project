@@ -16,13 +16,28 @@ git init -q "$REPO"
 cd "$REPO"
 git config user.name "Test"; git config user.email "test@example.invalid"
 git config commit.gpgSign false; git config tag.gpgSign false
+git config core.autocrlf false
 cp "$ROOT/hello.cpp" .
 git add hello.cpp; git commit -qm "first"
 FIRST="$(git rev-parse HEAD)"
 echo "// second" >> hello.cpp; git commit -qam "second"
 
 sign_tag() {  # sign_tag <gnupghome> <fpr> <tag> [commit]
-  GNUPGHOME="$1" git -c user.signingkey="$2" tag -s "$3" -m "$3" ${4:-}
+  # Builds the same object `git tag -s` makes: tag header + message, followed
+  # by an ASCII-armored detached signature over those bytes. Signing with gpg
+  # directly (instead of through git) avoids Windows path problems between
+  # Git and gpg when using a temporary keyring.
+  local commit p="$WORK/tag-$3"
+  commit="$(git rev-parse "${4:-HEAD}^{commit}")"
+  printf 'object %s\ntype commit\ntag %s\ntagger %s\n\n%s\n' \
+    "$commit" "$3" "$(git var GIT_COMMITTER_IDENT)" "$3" > "$p"
+  if ! GNUPGHOME="$1" gpg --batch --yes --quiet --local-user "$2" \
+         --armor --detach-sign --output "$p.asc" "$p" \
+     || ! obj="$(cat "$p" "$p.asc" | git mktag)"; then
+    echo "SETUP ERROR: could not create signed tag $3 (is gpg working?)" >&2
+    exit 1
+  fi
+  git update-ref "refs/tags/$3" "$obj"
 }
 verify() {    # verify <tag> with the trusted key
   TRUSTED_TAG_SIGNER_KEY="$TRUSTED_KEY" TRUSTED_TAG_SIGNER_FPR="${PIN:-$DEV_FPR}" \
