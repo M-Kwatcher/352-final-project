@@ -41,60 +41,10 @@ jobs:
         env:
           TRUSTED_TAG_SIGNER_KEY: ${{ vars.TRUSTED_TAG_SIGNER_KEY }}
           TRUSTED_TAG_SIGNER_FPR: ${{ vars.TRUSTED_TAG_SIGNER_FPR }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${TRUSTED_TAG_SIGNER_KEY}" ]; then
-            echo "::error::Repository variable TRUSTED_TAG_SIGNER_KEY is not set."
-            exit 1
-          fi
-
-          # The tag must be annotated (only annotated tags can carry a signature).
-          if [ "$(git cat-file -t "refs/tags/${TAG}")" != "tag" ]; then
-            echo "::error::${TAG} is a lightweight tag. Create it with: git tag -s ${TAG}"
-            exit 1
-          fi
-
-          # Isolated keyring that contains ONLY the trusted key.
-          export GNUPGHOME="$(mktemp -d)"
-          chmod 700 "$GNUPGHOME"
-          printf '%s\n' "$TRUSTED_TAG_SIGNER_KEY" | gpg --batch --import
-
-          expected_fpr="$(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ {print $10; exit}')"
-          if [ -n "${TRUSTED_TAG_SIGNER_FPR}" ]; then
-            want="$(echo "${TRUSTED_TAG_SIGNER_FPR}" | tr -d ' ' | tr 'a-f' 'A-F')"
-            if [ "$expected_fpr" != "$want" ]; then
-              echo "::error::Imported key ${expected_fpr} does not match pinned fingerprint ${want}"
-              exit 1
-            fi
-          fi
-          echo "Trusted tag signer: ${expected_fpr}"
-
-          # git verify-tag exits non-zero if the signature is missing or bad.
-          # --raw prints GnuPG machine-readable status lines so we can also
-          # confirm WHICH key produced the signature.
-          git verify-tag --raw "${TAG}" 2> verify-status.txt || {
-            cat verify-status.txt
-            echo "::error::Signature on ${TAG} did not verify against the trusted key."
-            exit 1
-          }
-          cat verify-status.txt
-
-          signer_fpr="$(awk '/VALIDSIG/ {print $NF}' verify-status.txt | head -n1)"
-          sub_fpr="$(awk '/VALIDSIG/ {print $3}' verify-status.txt | head -n1)"
-          if [ "$signer_fpr" != "$expected_fpr" ] && [ "$sub_fpr" != "$expected_fpr" ]; then
-            echo "::error::Tag was signed by ${signer_fpr}, expected ${expected_fpr}"
-            exit 1
-          fi
-
-          # Make sure the checked-out commit is exactly the one the tag names.
-          tag_commit="$(git rev-parse "refs/tags/${TAG}^{commit}")"
-          head_commit="$(git rev-parse HEAD)"
-          if [ "$tag_commit" != "$head_commit" ]; then
-            echo "::error::HEAD ${head_commit} is not the tagged commit ${tag_commit}"
-            exit 1
-          fi
-          echo "Tag ${TAG} -> ${tag_commit} has a valid signature from ${expected_fpr}"
+        # Rejects lightweight/unsigned tags, tags signed by any other key,
+        # forged tags, and tags that do not point at the checked-out commit.
+        # tests/test-tag-verification.sh exercises each of these cases.
+        run: bash scripts/verify-tag.sh "${TAG}"
 
       # ---------------------------------------------------------------
       # (b) Build the release artifacts from the tagged commit.
@@ -189,3 +139,16 @@ jobs:
             dist/hello-linux-x86_64 \
             dist/SHA256SUMS \
             dist/SHA256SUMS.asc
+
+      # ---------------------------------------------------------------
+      # Final check: download what was actually published and verify it
+      # exactly as a user would, with the committed release public key.
+      # ---------------------------------------------------------------
+      - name: Verify the published release like a user would
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p published
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir published
+          bash scripts/verify-release.sh published keys/release-signing-key.asc

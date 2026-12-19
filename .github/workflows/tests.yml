@@ -1,0 +1,80 @@
+name: Tests
+
+# Runs the test suite on every push and pull request, and on demand.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Tag and release verification tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ g++-mingw-w64-x86-64
+
+      - name: Run tests
+        run: bash tests/run-all.sh
+
+  published-release:
+    name: Verify and tamper-test the latest published release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download latest release
+        id: dl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p latest
+          if gh release download --repo "${GITHUB_REPOSITORY}" --dir latest \
+               --pattern hello.exe --pattern SHA256SUMS --pattern SHA256SUMS.asc; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No published release yet; skipping."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tamper demo against the real release
+        if: steps.dl.outputs.found == 'true'
+        run: bash tests/tamper-demo.sh latest/
+
+  windows-demo:
+    name: PowerShell tamper demo (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download latest release
+        id: dl
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p latest
+          if gh release download --repo "${GITHUB_REPOSITORY}" --dir latest \
+               --pattern hello.exe --pattern SHA256SUMS --pattern SHA256SUMS.asc; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run hello.exe from the release
+        if: steps.dl.outputs.found == 'true'
+        shell: pwsh
+        run: .\latest\hello.exe
+
+      - name: Tamper demo (PowerShell)
+        if: steps.dl.outputs.found == 'true'
+        shell: pwsh
+        run: .\tests\tamper-demo.ps1 -ReleaseDir latest

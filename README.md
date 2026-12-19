@@ -14,6 +14,10 @@ automatically by GitHub Actions. Every release can be checked by users for:
 | `hello.cpp` | The program. Prints a greeting and the release version. |
 | `.github/workflows/release.yml` | Release pipeline, runs on every pushed `v*` tag. |
 | `keys/` | Public keys only (tag signer and release signer). |
+| `scripts/verify-tag.sh` | Tag signature check used by the release workflow. |
+| `scripts/verify-release.sh` | One-command check a user runs on a downloaded release. |
+| `tests/` | Automated tests and tamper demos (see [Testing](#testing)). |
+| `.github/workflows/tests.yml` | Runs the tests on every push. |
 
 ## How the pipeline works
 
@@ -124,7 +128,14 @@ release appears under **Releases** with all four assets.
 ## Verifying a release (users)
 
 Download the executable, `SHA256SUMS`, and `SHA256SUMS.asc` from the release
-page into one folder, then:
+page into one folder. The quick way, from a clone of this repo (Git Bash,
+Linux or macOS):
+
+```sh
+scripts/verify-release.sh path/to/download-folder
+```
+
+It runs both checks below and prints `PASS` or `FAIL`. To do it by hand:
 
 ### 1. Import the release public key and check its fingerprint
 
@@ -177,6 +188,88 @@ gpg --import keys/tag-signer-key.asc
 git fetch --tags
 git tag -v v1.0.0
 ```
+
+## Testing
+
+Run everything locally (Git Bash on Windows, Linux or macOS; needs `git`,
+`gpg`, `g++`, `sha256sum`):
+
+```sh
+bash tests/run-all.sh
+```
+
+The same tests run on GitHub on every push (`.github/workflows/tests.yml`).
+All tests use throwaway keys created on the fly, never the real ones.
+
+### `tests/test-tag-verification.sh` (requirement 3a)
+
+Builds a temporary repo and runs `scripts/verify-tag.sh` against:
+
+| Case | Expected |
+|------|----------|
+| Tag signed by the trusted key | accepted |
+| Lightweight tag | rejected |
+| Annotated tag without a signature | rejected |
+| Tag signed by an attacker's key | rejected |
+| Attacker's key swapped in as "trusted" | rejected by fingerprint pin |
+| Valid signature copied onto a tag for a different commit (forgery) | rejected (BADSIG) |
+| Signed tag that is not the checked-out commit | rejected |
+| Trusted key not configured / tag missing | rejected |
+
+### `tests/test-release-verification.sh` (requirements 3b-3d and 4)
+
+Builds `hello` with the same commands as the release workflow, writes
+`SHA256SUMS`, signs it, and checks `scripts/verify-release.sh`:
+
+| Case | Expected |
+|------|----------|
+| Untouched release | passes |
+| One byte of `hello.exe` changed | rejected (checksum mismatch) |
+| Bytes appended to `hello.exe` | rejected (checksum mismatch) |
+| `hello.exe` changed **and** `SHA256SUMS` recomputed | rejected (bad signature) |
+| `SHA256SUMS` re-signed with an attacker's key | rejected |
+| Attacker's public key supplied | rejected by fingerprint check |
+| `SHA256SUMS.asc` missing or corrupted | rejected |
+| Only `hello.exe` downloaded | passes |
+
+### Tamper demo on a real release
+
+Downloads the published release from GitHub, shows the matching hash, changes
+one byte of `hello.exe`, and shows that the hash no longer matches the signed
+`SHA256SUMS`. It then shows that rewriting `SHA256SUMS` to match only breaks
+the signature instead.
+
+```sh
+bash tests/tamper-demo.sh            # latest release
+bash tests/tamper-demo.sh v1.0.1     # a specific tag
+bash tests/tamper-demo.sh ./download # assets you already downloaded
+```
+
+Windows PowerShell version:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1
+powershell -ExecutionPolicy Bypass -File tests\tamper-demo.ps1 -Tag v1.0.1
+```
+
+### End-to-end checks in CI
+
+- The release workflow's last step downloads the release it just published
+  and runs `scripts/verify-release.sh` on it.
+- `tests.yml` runs the tamper demo (bash on Ubuntu, PowerShell on Windows)
+  against the latest published release and runs `hello.exe` on Windows.
+- To see the workflow refuse an untrusted tag, push an unsigned one:
+  `git tag v0.0.1-unsigned && git push origin v0.0.1-unsigned`. The run
+  fails at "Verify tag signature" and no release is created. Delete it after
+  with `git push --delete origin v0.0.1-unsigned && git tag -d v0.0.1-unsigned`.
+
+### Known limitation
+
+The workflow file and `scripts/verify-tag.sh` come from the tagged commit, so
+someone with push access could edit them in a commit to skip the check. Two
+GitHub settings close this gap: a **tag ruleset** (Settings > Rules) that
+limits who can create `v*` tags, and a **branch ruleset** requiring reviews
+on `main`.
 
 ## Building locally
 
